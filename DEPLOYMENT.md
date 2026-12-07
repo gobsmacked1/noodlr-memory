@@ -18,7 +18,8 @@ options, and how to run embeddings locally (no cloud) if you prefer.
 
 ## 1. Prerequisites
 
-- Linux with **Node.js >= 20** (`node -v`). Install via your distro or nodesource.
+- Linux with **Node.js >= 22** (`node -v`; required since v1.3.6 — the LanceDB SDK needs it, and
+  Node 20 is past end of life). Install via your distro or nodesource.
 - A vector backend (pick one in section 3). The default is **LanceDB** — embedded and
   in-process (no separate service, no Python), installed automatically with the core deps.
 - An embedding source (section 4): OpenRouter API key, a local embedding server,
@@ -368,7 +369,23 @@ In Foundry: Noodlr settings → **Memory & Knowledge** window:
 
 ## 8. Maintenance
 
-- Update: replace the code, `sudo -u noodlr npm install --omit=dev`, `sudo systemctl restart noodlr-memory`.
+- **Update** (run as the service's user; `noodlr` in this guide):
+
+  ```bash
+  sudo systemctl stop noodlr-memory
+  cd /opt/noodlr-memory
+  sudo -u noodlr git pull
+  sudo -u noodlr npm ci --omit=dev   # exactly the versions package-lock.json pins (CI-tested)
+  git log --oneline -3
+  sudo systemctl start noodlr-memory
+  journalctl -u noodlr-memory -n 20 --no-pager
+  ```
+
+  `npm ci`, not `npm install` or `npm update`: it installs the lockfile exactly and removes
+  anything stale, so the host runs what CI tested. It needs network access (LanceDB downloads its
+  native binary) and deletes `node_modules` first, so stop the service before it. Never
+  `--omit=optional` (see §1). Back up the `LANCEDB_URI` directory before an update whose release
+  notes mention a LanceDB upgrade.
 - Reset one silo: use the per-collection **Reset** button in the RAG tab (or `POST /v1/purge`).
 - Back up: the `LANCEDB_URI` dir (LanceDB), the `data/` dir (Vectra), or the Chroma/Qdrant volume as applicable.
 - Logs: `journalctl -u noodlr-memory`.

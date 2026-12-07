@@ -34,6 +34,13 @@ export class LanceStore {
     return `noodlr_${collection}`;
   }
 
+  /** Every table name. `listTables()` is a lazily paged async listing (`tableNames()` is deprecated). */
+  async _tableNames() {
+    const names = [];
+    for await (const name of this._db.listTables()) names.push(name);
+    return names;
+  }
+
   /** Serialize writes per table so concurrent upserts can't race table creation. */
   _serialize(name, task) {
     const prev = this._writeChains.get(name) ?? Promise.resolve();
@@ -52,7 +59,7 @@ export class LanceStore {
   /** Open an existing table (cached), or null if it doesn't exist yet. */
   async _open(name) {
     if (this._tables.has(name)) return this._tables.get(name);
-    const names = await this._db.tableNames();
+    const names = await this._tableNames();
     if (!names.includes(name)) return null;
     const t = await this._db.openTable(name);
     this._tables.set(name, t);
@@ -181,7 +188,7 @@ export class LanceStore {
 
   async stats() {
     const out = {};
-    const names = await this._db.tableNames().catch(() => []);
+    const names = await this._tableNames().catch(() => []);
     for (const id of COLLECTION_IDS) {
       const name = this._name(id);
       if (!names.includes(name)) continue;

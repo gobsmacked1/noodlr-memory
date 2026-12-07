@@ -25,7 +25,14 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
-      # Optional backends (qdrant, chroma, transformers, pdf-parse) are skipped: the suite runs on
-      # the embedded stores with mock embeddings and must not need them.
-      - run: npm ci --omit=optional
-      - run: npm test
+      # Optionals are installed on purpose: LanceDB's native binary is a platform-specific optional
+      # dependency, and without it the LanceDB test skips itself. onnxruntime-node (pulled in by the
+      # optional transformers embedder) would otherwise download CUDA libraries on linux-x64.
+      - run: npm ci
+        env:
+          ONNXRUNTIME_NODE_INSTALL: skip
+      # Fail if the LanceDB round-trip skipped (binary missing) instead of passing silently.
+      - run: npm test 2>&1 | tee test.log; test "${PIPESTATUS[0]}" -eq 0
+        shell: bash
+      - run: "! grep -q '# SKIP' test.log"
+        shell: bash

@@ -42,7 +42,7 @@ Vector Storage (Data Bank) and VectFox.
 
 ## Requirements
 
-- Node.js >= 20.
+- Node.js >= 22 (since v1.3.6).
 - For the default `lancedb` backend: nothing — it is embedded and writes tables under
   `NOODLR_MEMORY_DATA_DIR` (one process may write a given directory).
 - For `vectra`: nothing — it writes JSON indexes under `NOODLR_MEMORY_DATA_DIR`.
