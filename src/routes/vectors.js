@@ -79,9 +79,9 @@ export function createRouter(store) {
    * anything stricter would claim a distinction the storage layer cannot keep.
    *
    * `skipStored` is off for /insert, which is not "add this content" but "make this row be exactly
-   * this": it is how the module retracts a bad memory and how the memory browser edits one, both of
-   * which re-send the SAME text with different metadata. Skipping there would leave the row as it
-   * was while reporting success, so a retraction would silently not happen.
+   * this": a re-write of the SAME text with different metadata must land rather than be skipped
+   * while reporting success. (The module itself retracts and edits with /delete then /ingest, which
+   * works because /delete invalidates the stored-hash cache.)
    */
   async function freshItems(collection, items, { skipStored = true } = {}) {
     const stored = skipStored ? await knownFor(collection) : new Set();
@@ -208,13 +208,14 @@ export function createRouter(store) {
         .map((it, index) => ({
           text: it.text,
           index: Number.isFinite(it.index) ? it.index : index,
-          hash: Number.isFinite(it.hash) ? it.hash : undefined,
           metadata: it.metadata && typeof it.metadata === "object" ? it.metadata : {},
         }));
       if (!items.length) return res.json({ inserted: 0 });
 
+      // The hash is the row's identity, so it is always derived from the text: a caller-supplied
+      // hash could overwrite any other row in the collection.
       const { contentHash } = await import("../sanitize.js");
-      for (const it of items) if (it.hash === undefined) it.hash = contentHash(it.text);
+      for (const it of items) it.hash = contentHash(it.text);
 
       const { fresh } = await freshItems(collection, items, { skipStored: false });
       const vectors = await embedTexts(fresh.map((c) => c.text), req.body.embed);
@@ -249,11 +250,24 @@ export function createRouter(store) {
       const topK = clampInt(req.body.topK, 5, 1, MAX_TOPK);
       const threshold = clampFloat(req.body.threshold, 0, 0, 1);
       const hybrid = req.body.hybrid !== false; // default on
-      const weights = req.body.weights && typeof req.body.weights === "object" ? req.body.weights : undefined;
+      // Only known, finite, non-negative weights: a non-number would make every finalScore NaN and
+      // the sort order arbitrary.
+      let weights;
+      if (req.body.weights && typeof req.body.weights === "object") {
+        weights = {};
+        for (const key of ["cosine", "bm25", "importance", "recency", "entity"]) {
+          const v = Number(req.body.weights[key]);
+          if (req.body.weights[key] !== undefined && Number.isFinite(v)) weights[key] = clampFloat(v, 0, 0, 10);
+        }
+      }
 
-      const collections = Array.isArray(req.body.collections)
-        ? req.body.collections.map(safeCollection)
-        : [safeCollection(req.body.collection)];
+      const collections = [
+        ...new Set(
+          Array.isArray(req.body.collections)
+            ? req.body.collections.map(safeCollection)
+            : [safeCollection(req.body.collection)],
+        ),
+      ];
 
       // In hybrid mode over-fetch a wider candidate pool (so BM25 can surface
       // keyword matches the dense layer ranked low) and gather inclusively; the

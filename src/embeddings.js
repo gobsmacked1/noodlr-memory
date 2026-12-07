@@ -10,14 +10,22 @@ const MOCK_DIM = 256;
 // leave the service, OR be supplied per request for UI-driven configuration.
 export function resolveEmbedConfig(reqEmbed = {}) {
   const d = config.embed;
+  const serverProvider = String(d.provider || "openrouter").toLowerCase();
   const provider = String(
-    reqEmbed.provider || d.provider || "openrouter",
+    reqEmbed.provider || serverProvider,
   ).toLowerCase();
+  const baseUrl = String(reqEmbed.baseUrl || d.baseUrl || "").trim();
+  // The server's own key goes only to the server's own embedding target. A request naming another
+  // provider or base URL must bring its own key; otherwise any caller could point the service at a
+  // host they control and receive EMBED_API_KEY as a bearer token.
+  const sameTarget =
+    provider === serverProvider &&
+    (provider !== "custom" || baseUrl === String(d.baseUrl || "").trim());
   return {
     provider,
     model: String(reqEmbed.model || d.model || "").trim(),
-    baseUrl: String(reqEmbed.baseUrl || d.baseUrl || "").trim(),
-    apiKey: String(reqEmbed.apiKey || d.apiKey || "").trim(),
+    baseUrl,
+    apiKey: String(reqEmbed.apiKey || (sameTarget ? d.apiKey : "") || "").trim(),
     // Clamped because it arrives from a browser form: a zero would divide the work into empty
     // batches forever and a five-figure value would be rejected by the provider on length.
     batchSize: Math.max(
@@ -401,7 +409,10 @@ async function postEmbeddings(endpoint, cfg, batch, signal) {
     // retrying it just spends the caller's patience to reach the same answer.
     err.providerStatus = res.status;
     err.retryable = res.status === 429 || res.status >= 500;
-    err.retryAfter = Number(res.headers.get("retry-after")) || 0;
+    // Seconds, capped at the same 10-minute ceiling as waitFromReset: the wait it drives pauses
+    // every embed in the process, and an upstream sending `Retry-After: 3600` must not park the
+    // service (interactive queries included) for an hour.
+    err.retryAfter = Math.min(600, Math.max(0, Number(res.headers.get("retry-after")) || 0));
     if (res.status === 429) {
       const who = limiterOf(res, body, batch.length);
       err.batchSize = batch.length;

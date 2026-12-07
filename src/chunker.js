@@ -50,6 +50,12 @@ export function segment(text) {
       i = j - 1;
     } else if (isHtmlTableStart) {
       flushProse();
+      // A one-line `<table>…</table>` ends on its own line; scanning on from the next line would
+      // swallow the rest of the document into this "table".
+      if (/<\/table>/i.test(line)) {
+        segments.push({ type: "table", text: line, heading: lastHeading });
+        continue;
+      }
       const tableLines = [line];
       let j = i + 1;
       while (j < lines.length && !/<\/table>/i.test(lines[j])) tableLines.push(lines[j++]);
@@ -97,8 +103,24 @@ function chunkProse(text, opts) {
  * @param {object} [options]
  * @returns {{text:string, metadata:object, hash:number, index:number}[]}
  */
+/**
+ * Chunking options arrive from a request body. A target at or below the overlap never shrinks the
+ * buffer in `chunkProse` (an infinite loop that grows memory until the process dies), and an
+ * overlap above the target silently drops text, so both are clamped to a sane, terminating range.
+ */
+function clampOptions(options) {
+  const num = (v, fallback) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
+  const targetChars = Math.min(20000, Math.max(200, Math.round(num(options.targetChars, DEFAULTS.targetChars))));
+  const overlapChars = Math.min(
+    Math.floor(targetChars / 2),
+    Math.max(0, Math.round(num(options.overlapChars, DEFAULTS.overlapChars))),
+  );
+  const minChunkChars = Math.min(200, Math.max(0, Math.round(num(options.minChunkChars, DEFAULTS.minChunkChars))));
+  return { targetChars, overlapChars, minChunkChars };
+}
+
 export function chunkDocument(doc, options = {}) {
-  const opts = { ...DEFAULTS, ...options };
+  const opts = clampOptions(options);
   const baseMeta = doc.metadata ? { ...doc.metadata } : {};
   const results = [];
   const emit = (text, kind) => {
@@ -121,6 +143,11 @@ export function chunkDocument(doc, options = {}) {
       }
     }
   }
+
+  // The minimum exists to drop fragments of a longer text, never a whole document: a short fact
+  // ("Mayor Hobb is dead.") written by a bot, an edit, or a retraction must still be stored.
+  const whole = String(doc.text ?? "").trim();
+  if (results.length === 0 && whole) results.push({ text: whole, kind: "prose", metadata: baseMeta });
 
   return results.map((r, index) => ({
     text: r.text,

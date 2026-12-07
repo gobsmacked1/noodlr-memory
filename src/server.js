@@ -25,7 +25,9 @@ export function createApp(config, store) {
   app.disable("x-powered-by");
   app.use(express.json({ limit: `${config.maxBodyMb}mb` }));
 
-  // Only local origins by default; the module talks to us from the Foundry page.
+  // CORS reflects any Origin: the module calls us from whatever host serves Foundry, which we cannot
+  // know in advance. That makes NOODLR_MEMORY_SECRET the real gate — a service without one answers
+  // any web page that can reach it (startup warns about exactly this).
   app.use((req, res, next) => {
     res.set("Access-Control-Allow-Origin", req.get("origin") || "*");
     res.set("Access-Control-Allow-Headers", "content-type,x-noodlr-secret");
@@ -38,7 +40,10 @@ export function createApp(config, store) {
   app.use("/v1", createRouter(store));
 
   app.use((err, _req, res, _next) => {
-    const status = err instanceof HttpError ? err.status : 500;
+    // Body-parser errors (413 too large, 400 bad JSON) carry their own 4xx status; reporting them as
+    // a 500 blamed the service for a malformed request and logged it as a server error.
+    const own = Number(err?.status ?? err?.statusCode);
+    const status = err instanceof HttpError ? err.status : own >= 400 && own < 500 ? own : 500;
     if (status >= 500) log.error(err);
     res.status(status).json({ error: err.message || "internal error" });
   });

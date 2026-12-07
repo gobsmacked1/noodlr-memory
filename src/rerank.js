@@ -101,7 +101,10 @@ function lexicalRRF(query, candidates, w, rrfK) {
   const bm25Rank = ranksOf(bm25);
 
   return candidates.map((c, i) => {
-    const rrf = w.cosine * (1 / (rrfK + denseRank[i] + 1)) + w.bm25 * (1 / (rrfK + bm25Rank[i] + 1));
+    // A candidate with no keyword overlap earns no BM25 credit. Ranking the zeros anyway handed out
+    // credit by list position, i.e. by whichever collection the route happened to concatenate first.
+    const bm25Term = bm25[i] > 0 ? 1 / (rrfK + bm25Rank[i] + 1) : 0;
+    const rrf = w.cosine * (1 / (rrfK + denseRank[i] + 1)) + w.bm25 * bm25Term;
     // Dual-signal bonus: reward candidates that rank well on BOTH signals.
     const both = denseRank[i] < candidates.length / 2 && bm25Rank[i] < candidates.length / 2 && bm25[i] > 0;
     const bonus = both ? rrf * 0.08 : 0;
@@ -164,9 +167,14 @@ export function rerankMulti(queries, candidateLists, opts = {}) {
   }
   if (!merged.size) return [];
 
+  // Structured signals scale relevance rather than add to it. An RRF sum tops out near 0.035 per
+  // list, so adding a 0.25 importance term let one importance point outweigh the whole relevance
+  // signal — a fresh bot note outranked an exact rulebook match. As multipliers (+25% importance,
+  // +15% recency, +20% entity at full weight) they break ties and nudge, which is what they are
+  // for, and match RAG Lite's ranking.
   const scored = [...merged.values()].map(({ candidate, rrfSum, bm25Best, denseBest }) => ({
     ...candidate,
-    finalScore: rrfSum + structuredTerms(candidate, w, now, halfLife, queryEntities),
+    finalScore: rrfSum * (1 + structuredTerms(candidate, w, now, halfLife, queryEntities)),
     denseScore: denseBest,
     bm25Score: bm25Best,
   }));

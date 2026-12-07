@@ -1,7 +1,8 @@
 import { normalizeCosineFromL2Distance } from "./base.js";
 import { COLLECTION_IDS } from "../collections.js";
 
-// Default backend. Requires a running Chroma server (CHROMA_URL). Each purpose
+// Optional backend (VECTOR_BACKEND=chroma; the default is lancedb). Requires a running Chroma
+// server (CHROMA_URL). Each purpose
 // maps to a Chroma collection configured for cosine space. We always pass
 // embeddings/queryEmbeddings directly, so no server-side embedding function runs.
 const NOOP_EF = {

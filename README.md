@@ -43,11 +43,12 @@ Vector Storage (Data Bank) and VectFox.
 ## Requirements
 
 - Node.js >= 20.
-- For the default `chroma` backend: a running [Chroma](https://www.trychroma.com/)
-  server (`CHROMA_URL`, default `http://localhost:8000`).
-- For `qdrant`: a running/hosted [Qdrant](https://qdrant.tech/) (`QDRANT_URL`).
+- For the default `lancedb` backend: nothing — it is embedded and writes tables under
+  `NOODLR_MEMORY_DATA_DIR` (one process may write a given directory).
 - For `vectra`: nothing — it writes JSON indexes under `NOODLR_MEMORY_DATA_DIR`.
-  This is the easiest first run.
+- For `chroma`: a running [Chroma](https://www.trychroma.com/) server (`CHROMA_URL`, default
+  `http://localhost:8000`).
+- For `qdrant`: a running/hosted [Qdrant](https://qdrant.tech/) (`QDRANT_URL`).
 
 ## Setup
 
@@ -81,9 +82,10 @@ VECTOR_BACKEND=vectra EMBED_PROVIDER=openrouter EMBED_API_KEY=sk-or-... npm star
     documents are stored atomically.
   - -> `{ inserted, chunks, skipped, alreadyStored, repeats }`
 - `POST /v1/insert` `{ collection, items:[{text, metadata?}], embed? }` (pre-chunked)
-  - deliberately does **not** skip stored hashes: this is the path a memory is
-    retracted or edited through, so a re-write of identical text with new metadata
-    has to land.
+  - an upsert that deliberately does **not** skip stored hashes, for a caller that must rewrite a
+    row in place (identical text, new metadata). Row ids are always derived from the text. (The
+    Noodlr module itself retracts and edits with `/delete` followed by `/ingest`; `/delete`
+    invalidates the stored-hash cache, so the re-ingest lands.)
 - `POST /v1/query` `{ collection | collections[], searchText, topK?, threshold?, hybrid?, weights?, embed? }`
   - `hybrid` (default `true`) enables dense+BM25 fusion + importance/recency re-rank; `false` = pure dense.
   - `weights` (optional): `{ cosine, bm25, importance, recency }` to tune the re-ranker.
