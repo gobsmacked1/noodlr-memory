@@ -81,3 +81,23 @@ test("candidates with no keyword overlap earn no BM25 credit from list order", (
   const score = (hits, id) => hits.find((h) => h.id === id).finalScore;
   assert.equal(score(a, "first") - score(a, "second"), score(b, "second") - score(b, "first"));
 });
+
+test("content hashes are 53-bit, never equal a pre-1.3.7 hash, and keep it as their low bits", async () => {
+  const { contentHash, legacyHash } = await import("../src/sanitize.js");
+  // FNV-1a/32 reference values (the 1.3.6 hash) for a few texts.
+  const fnv = (s) => {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+    return h >>> 0;
+  };
+  for (const s of ["", "a", "Fireball", "The dragon Karastyx hoards gold."]) {
+    const h = contentHash(s);
+    assert.ok(Number.isSafeInteger(h), "exact in JSON and JS");
+    assert.ok(h >= 2 ** 52, "marked as wide");
+    assert.equal(legacyHash(h), fnv(s), "low 32 bits are the old hash");
+  }
+  // 20,000 distinct chunks, the scale where the 32-bit hash started to bite: no collisions.
+  const seen = new Set();
+  for (let i = 0; i < 20000; i++) seen.add(contentHash(`chunk number ${i} of the Monster Manual`));
+  assert.equal(seen.size, 20000);
+});

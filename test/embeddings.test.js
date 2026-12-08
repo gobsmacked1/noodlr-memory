@@ -348,8 +348,9 @@ test("identical texts are embedded once and the vector is shared", async () => {
   assert.deepEqual(vecs[0], vecs[3]);
 });
 
-test("deduplication is by exact text, never by the 32-bit hash", async () => {
-  // contentHash is FNV-1a/32, and at corpus scale the birthday bound makes a collision near-certain.
+test("deduplication is by exact text, never by the content hash", async () => {
+  // contentHash was FNV-1a/32 until 1.3.7, where at corpus scale the birthday bound made a collision
+  // near-certain; it is 53 bits now, but a hash is still not identity.
   // Keying on it here would hand one chunk another chunk's vector -- silently, and undetectably from
   // the outside. Two texts differing only in case must be two requests' worth of work.
   const calls = stubProvider();

@@ -123,3 +123,19 @@ test("/insert always writes, because it is how a memory is retracted", async () 
     assert.equal((await store.listHashes("docs")).length, 1, "and it replaced rather than added");
   });
 });
+
+test("text stored under a pre-1.3.7 32-bit hash is recognised and not stored twice", async () => {
+  const { contentHash, legacyHash } = await import("../src/sanitize.js");
+  await withService(async ({ post, store }) => {
+    const text = "The bell tower of Saltmarsh has been silent for a hundred years.";
+    // A row exactly as 1.3.6 wrote it: id and hash are the FNV-1a/32 of the text.
+    const old = legacyHash(contentHash(text));
+    await store.upsert("docs", [
+      { hash: old, text, index: 0, metadata: {}, vector: Array(8).fill(0.1) },
+    ]);
+    const res = await post("/ingest", { collection: "docs", documents: [{ text }], embed });
+    assert.equal(res.json.inserted, 0, "nothing re-embedded");
+    assert.equal(res.json.alreadyStored, 1);
+    assert.deepEqual(await store.listHashes("docs"), [old], "the old row stands alone");
+  });
+});

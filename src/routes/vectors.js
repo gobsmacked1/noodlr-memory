@@ -1,6 +1,6 @@
 import express from "express";
 import { COLLECTIONS } from "../collections.js";
-import { safeCollection, clampInt, clampFloat, HttpError } from "../sanitize.js";
+import { safeCollection, clampInt, clampFloat, HttpError, legacyHash } from "../sanitize.js";
 import { embedTexts } from "../embeddings.js";
 import { chunkDocument } from "../chunker.js";
 import { rerankMulti } from "../rerank.js";
@@ -91,7 +91,8 @@ export function createRouter(store) {
     let repeats = 0;
     for (const it of items) {
       const hash = Number(it.hash);
-      if (stored.has(hash)) {
+      // A row stored before 1.3.7 carries the old 32-bit hash of the same text.
+      if (stored.has(hash) || stored.has(legacyHash(hash))) {
         alreadyStored++;
         continue;
       }

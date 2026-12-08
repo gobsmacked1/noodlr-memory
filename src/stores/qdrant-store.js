@@ -1,5 +1,11 @@
 import { COLLECTION_IDS } from "../collections.js";
 
+/** A content hash (old 32-bit or new 53-bit) as a Qdrant point id; null for anything else. */
+function pointId(x) {
+  const n = Number(x);
+  return Number.isSafeInteger(n) && n >= 0 ? n : null;
+}
+
 // Qdrant backend (VectFox precedent): best hybrid/scale behavior. Collections are
 // created lazily once the embedding dimension is known (from the first upsert).
 export class QdrantStore {
@@ -44,7 +50,8 @@ export class QdrantStore {
     await this._client.upsert(this._name(collection), {
       wait: true,
       points: items.map((it) => ({
-        id: it.hash >>> 0,
+        // Qdrant point ids are unsigned 64-bit; the 53-bit content hash fits exactly.
+        id: pointId(it.hash),
         vector: it.vector,
         payload: { hash: it.hash, text: it.text, index: it.index, ...it.metadata },
       })),
@@ -83,7 +90,7 @@ export class QdrantStore {
   }
 
   async remove(collection, { ids, hashes } = {}) {
-    const points = [...(ids ?? []).map((x) => Number(x) >>> 0), ...(hashes ?? []).map((x) => Number(x) >>> 0)];
+    const points = [...(ids ?? []), ...(hashes ?? [])].map(pointId).filter((n) => n !== null);
     if (points.length) await this._client.delete(this._name(collection), { wait: true, points });
   }
 
